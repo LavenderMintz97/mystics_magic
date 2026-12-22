@@ -1,87 +1,67 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { join, posix } from 'node:path';
-
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import vm from 'node:vm';
 const root = new URL('../site/', import.meta.url);
-const siteDir = fileURLToPath(root);
-const read = (path) => readFileSync(new URL(path, root), 'utf8');
-const home = read('index.html');
-const services = read('services/index.html');
-const booking = read('booking/index.html');
-const contact = read('contact/index.html');
-const shop = read('shop/index.html');
-const all = [home, services, booking, contact, shop].join('\n');
+const read = path => readFileSync(new URL(path, root), 'utf8');
+const files = readdirSync(root, {recursive:true}).filter(p=>p.endsWith('.html'));
 
-const htmlFiles = [];
-const walk = (dir) => {
-  for (const entry of readdirSync(dir)) {
-    const full = join(dir, entry);
-    if (statSync(full).isDirectory()) walk(full);
-    else if (entry.endsWith('.html')) htmlFiles.push(full);
-  }
-};
-walk(siteDir);
-
-test('preserves the live production design system', () => {
-  assert.match(home, /\/_astro\/BaseLayout\.CPQZdCep\.css/);
-  assert.match(home, /class="hero-visual"/);
-  assert.match(home, /class="process-grid"/);
-  assert.match(home, /mystical-tarot-spread-960\.jpg/);
-  assert.match(home, /mystical-tarot-spread-1376\.jpg/);
-});
-
-test('every referenced local asset and page exists on disk', () => {
-  const missing = [];
-  for (const file of htmlFiles) {
-    const markup = readFileSync(file, 'utf8');
-    const refs = new Set();
-    for (const match of markup.matchAll(/(?:href|src|content)="(\/[^"#?]*)"/g)) refs.add(match[1]);
-    for (const match of markup.matchAll(/https:\/\/mystics-magic\.pages\.dev(\/[^"'\s]*\.(?:jpg|png|svg|css|js))/g)) refs.add(match[1]);
-    for (const ref of refs) {
-      const relative = ref.endsWith('/') ? posix.join(ref, 'index.html') : ref;
-      if (!existsSync(join(siteDir, relative.replace(/^\//, '')))) missing.push(`${file} -> ${ref}`);
+test('English pages have Chinese counterparts and reciprocal language metadata',()=>{
+  for(const file of files.filter(f=>!f.startsWith('zh/') && f!=='404.html')){
+    assert.ok(existsSync(new URL('zh/'+file,root)),file);
+    const en=read(file),zh=read('zh/'+file);
+    assert.match(en,/<html lang="en">/);assert.match(zh,/<html lang="zh-Hans">/);
+    for(const html of [en,zh]){
+      assert.match(html,/hreflang="en"/);assert.match(html,/hreflang="zh-Hans"/);
+      assert.equal((html.match(/<h1\b/g)||[]).length,1);
+      for(const script of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g))assert.doesNotThrow(()=>JSON.parse(script[1]));
     }
   }
-  assert.deepEqual(missing, []);
 });
-
-test('pairs each reading service with its own tier and Telegram payload', () => {
-  const pairs = [
-    { name: 'Mystic Tarot Reading', payload: 'website_tarot', prices: ['"20"', '"45"'] },
-    { name: 'Lenormand Reading', payload: 'website_lenormand', prices: ['"15"', '"20"'] },
-    { name: 'Rune Elder Futhark Norse Reading', payload: 'website_rune', prices: ['"15"', '"20"'] },
-  ];
-  for (const { name, payload, prices } of pairs) {
-    const offers = services.match(new RegExp(`"name":"${name}"[\\s\\S]{0,1600}?"offers":\\[[\\s\\S]{0,1200}?\\]`));
-    assert.ok(offers, `no structured offers found for ${name}`);
-    assert.match(offers[0], new RegExp(payload));
-    for (const price of prices) assert.match(offers[0], new RegExp(`"price":${price}`));
+test('every local asset, script and navigation target exists',()=>{
+  const missing=[];
+  for(const file of files){
+    for(const match of read(file).matchAll(/(?:href|src)="(\/[^"?#]*)(?:[?#][^"]*)?"/g)){
+      const p=match[1];if(!existsSync(new URL(p.slice(1)+(p.endsWith('/')?'index.html':''),root)))missing.push(file+' → '+p);
+    }
   }
-  for (const price of ['USD $20', 'USD $45', 'USD $15']) assert.match(all, new RegExp(price.replace('$', '\\$')));
+  assert.deepEqual(missing,[]);
 });
-
-test('marks digital products unavailable and removes purchase actions', () => {
-  assert.match(home, /Digital products are temporarily unavailable/i);
-  assert.match(shop, /Digital products are temporarily unavailable/i);
-  assert.doesNotMatch(all, /Pay on Ko-fi|Open Ko-fi Shop|Ko-fi payment|purchase confirmation|Pay securely through Ko-fi|digital product purchases/i);
-  assert.doesNotMatch(all, /href=["'][^"']*ko-fi\.com/i);
-  assert.match(shop, /Coming later/i);
+test('preserves existing prices without inventing new checkout offers',()=>{
+  const services=read('services/index.html');
+  assert.match(services,/Tarot<\/th><td>USD \$20<\/td><td>USD \$45/);
+  assert.match(services,/Lenormand<\/th><td>USD \$15<\/td><td>USD \$20/);
+  assert.match(services,/Runes<\/th><td>USD \$15<\/td><td>USD \$20/);
+  assert.match(services,/quoted individually/);
+  assert.match(read('shop/index.html'),/not accepting orders yet/);
+  assert.doesNotMatch(read('shop/index.html'),/href="[^"]*(?:checkout|ko-fi)/i);
 });
-
-test('uses Telegram intake without obsolete or discarded intake wording', () => {
-  assert.doesNotMatch(all, /Book via WhatsApp|Start on WhatsApp|Open WhatsApp Booking|Send on WhatsApp/i);
-  assert.doesNotMatch(all, /date of birth|2-3 days/i);
-  assert.doesNotMatch(booking + contact, /<form\b|<textarea\b|<select\b/i);
-  assert.match(booking, /48 hours after payment is verified/i);
-  assert.match(booking, /one factual correction/i);
-  assert.match(booking, /12 months/i);
+test('links both apps and provides a usable free worksheet',()=>{
+  const home=read('index.html');
+  assert.match(home,/https:\/\/zwds\.vannesang97\.workers\.dev\//);
+  assert.match(home,/https:\/\/mystic-magic-oracle\.vannesang97\.workers\.dev\//);
+  assert.match(read('resources/question-clarity/index.html'),/id="print-worksheet"/);
+  assert.equal((read('resources/question-clarity/index.html').match(/<textarea/g)||[]).length,5);
 });
-
-test('keeps published modification dates consistent', () => {
-  for (const file of htmlFiles) {
-    assert.doesNotMatch(readFileSync(file, 'utf8'), /"dateModified":"2026-08-31"/);
+test('new enquiry choices use general intake; existing services keep their own entry',()=>{
+  for(const [choice,expected] of [['general','website_booking'],['tarot','website_tarot'],['lenormand','website_lenormand'],['rune','website_rune'],['mix','website_booking'],['zwds','website_booking'],['iching','website_booking']]){
+    const elements={
+      '#reading-service':{value:'general',options:['general','tarot','lenormand','rune','mix','zwds','iching'].map(value=>({value})),addEventListener(){}},
+      '#reading-language':{value:'en',addEventListener(){}},'#enquiry-message':{value:''},'#telegram-enquiry':{},'#enquiry-status':{},'#copy-enquiry':{addEventListener(){}}
+    };
+    vm.runInNewContext(read('assets/site.js'),{document:{documentElement:{lang:'en'},querySelector:s=>elements[s],querySelectorAll:()=>[],addEventListener(){}},location:{search:'?service='+choice},URLSearchParams,window:{addEventListener(){}},navigator:{}});
+    assert.equal(elements['#telegram-enquiry'].href,'https://t.me/MysticsMagicTarotBot?start='+expected);
+    assert.ok(elements['#enquiry-message'].value.startsWith('Hi Vanessa'));
   }
-  assert.match(readFileSync(join(siteDir, 'sitemap.xml'), 'utf8'), /<lastmod>2026-09-28<\/lastmod>/);
+});
+test('worksheet stays local and sample content is identified honestly',()=>{
+  assert.doesNotMatch(read('assets/site.js'),/fetch\(|localStorage|sessionStorage|XMLHttpRequest/);
+  assert.match(read('resources/sample-report/index.html'),/Fictional example only/);
+  assert.match(read('terms/index.html'),/48 hours after payment is verified/);
+  assert.match(read('privacy/index.html'),/12 months/);
+});
+test('sitemap includes both languages and current dates',()=>{
+  for(const m of read('sitemap.xml').matchAll(/<loc>https:\/\/mystics-magic\.pages\.dev\/([^<]*)<\/loc>/g))assert.ok(existsSync(new URL(m[1]+'index.html',root)),m[1]);
+  assert.match(read('sitemap.xml'),/\/zh\/services\/i-ching\//);
+  assert.match(read('sitemap.xml'),/<lastmod>2026-12-22<\/lastmod>/);
 });

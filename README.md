@@ -1,35 +1,21 @@
-# Mystics Magic
+# Mystic Magic
 
-Static source for the Mystics Magic website deployed at <https://mystics-magic.pages.dev/>.
+English and Simplified Chinese consultation website for https://mystics-magic.pages.dev/.
 
-## Structure
+## Source and build
 
-- `site/` — production-ready HTML, CSS, images, metadata, and Cloudflare Pages files.
-- `tests/` — content and design-regression checks.
-- `scripts/build.mjs` — copies the checked source into `dist/`.
+`scripts/render-pages.mjs` contains the paired English/Chinese content and shared page templates. It generates the HTML in `site/`. Edit the templates, not the generated pages. `site/assets/` contains the shared interaction and visual styles. Existing imagery and the base stylesheet are retained.
 
-## Development
+- `npm test`: generate pages and run content, link and enquiry-routing tests.
+- `npm run build`: validate and copy the generated site to `dist/`.
+- Cloudflare Pages builds review branches automatically. Production stays on `main`.
 
-Serve `site/` with any local static server, or run:
+## Review scope
 
-```bash
-npm run build
-npm run preview
-```
-
-## Verification
-
-```bash
-npm test
-npm run build
-```
-
-## Cloudflare Pages
-
-The build command is `npm run build` and the output directory is `dist/`.
-
-```bash
-npm run deploy
-```
-
-Reading services use the published USD tiers and service-specific Telegram pathways. Digital products are temporarily unavailable and have no active purchase links.
+- Sixteen equivalent routes per language, including services, booking, tools, privacy and terms.
+- Existing USD tiers retained. New services use enquiry and agreed quotes.
+- General enquiries use `website_booking`; existing individual services keep their original bot payloads.
+- Free question worksheet prints locally. Enquiry text is not transmitted or persisted by the website.
+- Fictional sample report is labelled; unverified testimonial cards are no longer used as sales evidence.
+- Paid downloads and Whop checkout remain unlaunched.
+- Main brand display standardised to Mystic Magic; deployed URLs remain unchanged.

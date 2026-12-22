@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/content.test.mjs",
+    "test": "node scripts/render-pages.mjs && node --test tests/content.test.mjs",
     "build": "npm test && node scripts/build.mjs",
     "preview": "npx wrangler pages dev ./dist",
     "deploy": "npm run build && npx wrangler pages deploy ./dist --project-name=mystics-magic"
